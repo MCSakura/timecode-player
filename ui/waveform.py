@@ -13,11 +13,11 @@ RULER_H = 22
 PAD = 12
 MIN_VISIBLE_SECONDS = 0.2
 
-# 频谱分段配色：低频（鼓 / 贝斯）→ 中频（人声 / 旋律）→ 高频（镲片 / 空气感）
+# 频谱分段配色（DJ 风格高饱和）：低频（鼓 / 贝斯）品红 → 中频（人声 / 旋律）亮绿 → 高频（镲片 / 空气感）蓝
 BAND_COLORS = (
-    (255, 74, 106),
-    (94, 234, 124),
-    (56, 189, 248),
+    (232, 58, 158),
+    (28, 206, 114),
+    (58, 156, 226),
 )
 
 
@@ -184,7 +184,7 @@ class WaveformWidget(QWidget):
         rect = self._plot_rect()
 
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#12151b"))
+        painter.setBrush(QColor("#07080c"))
         painter.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 8, 8)
 
         self._draw_ruler(painter)
@@ -308,8 +308,8 @@ class WaveformWidget(QWidget):
             else:
                 weights = np.array([1.0, 0.0, 0.0])
 
-            # 振幅越大越亮，弱信号稍暗，形成层次
-            level = 0.5 + 0.5 * min(1.0, float(amp) ** 0.5)
+            # 振幅越大越亮，弱信号稍暗；等比缩放保持高饱和，避免泛白
+            level = 0.72 + 0.28 * min(1.0, float(amp) ** 0.5)
             up = float(mid_y)
             down = float(mid_y)
             for segment, weight in zip(BAND_COLORS, weights):
@@ -317,9 +317,9 @@ class WaveformWidget(QWidget):
                 if seg < 0.6:
                     continue
                 color = QColor(
-                    min(255, int(segment[0] * level + 26)),
-                    min(255, int(segment[1] * level + 26)),
-                    min(255, int(segment[2] * level + 26)),
+                    min(255, int(segment[0] * level)),
+                    min(255, int(segment[1] * level)),
+                    min(255, int(segment[2] * level)),
                 )
                 painter.setPen(QPen(color, 1))
                 painter.drawLine(x, int(round(up)), x, int(round(up - seg)))
