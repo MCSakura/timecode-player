@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# PyInstaller 构建产物
+build/
+build-onefile/
+dist/
+dist-onefile/
+
+# 运行时日志 / 诊断文件（开发者选项关闭时不产生，开启后也不应入库）
+*.log
+crash.log
+opacity_diag.json
+record_diag.json
+write_probe.json
+
+# 用户工程文件（本地数据，不入库）
+*.ltcproj
+
+# 本地 IDE / 工作区记忆
+.workbuddy/
+.trae*
+.vscode/
+.idea/
+
+# 临时
+tmp/
+temp/
+
+# tools 下的本机探测输出（whoami /groups 等），不入库
+tools/il*.txt
