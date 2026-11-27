@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from typing import List, Optional, Tuple
 
 import numpy as np
@@ -50,8 +51,8 @@ def describe_audio_error(exc: Optional[BaseException]) -> str:
     if "-9985" in text or "Device unavailable" in text:
         advice = (
             "设备不可用：通常是被其它程序以独占模式占用（如 Arena、ASIO 驱动、"
-            "其它音频软件），或设备已断开/被禁用。"
-            "请关闭占用它的程序，或在输出设备下拉里换一台设备。"
+            "其它音频软件），或设备已断开/被禁用，或刚插拔后设备序号变了。"
+            "请先关闭占用它的程序；再到输出设备下拉里重新选一次该设备（可刷新序号）。"
         )
     elif "-9997" in text or "Invalid sample rate" in text:
         advice = "该设备不支持当前采样率，请改用设备默认采样率（多数为 48000 Hz）。"
@@ -278,8 +279,13 @@ class SongPlayer:
         except Exception:
             pass
 
+        # 打开前的播放位置（秒）：重开设备时按新采样率还原，
+        # 保证暂停后再点播放是「从当前位置继续」，而不是从头开始。
+        resume_seconds = self._pos / float(self._play_sr) if self._play_sr else 0.0
+
         last_error: Optional[Exception] = None
         for rate in attempts:
+            stream: Optional[sd.OutputStream] = None
             try:
                 if rate != self._source_sr:
                     if rate not in resample_cache:
@@ -295,20 +301,29 @@ class SongPlayer:
                     blocksize=0,
                     callback=self._callback,
                 )
-                # 先更新状态再启动流，避免回调读到旧的采样率/数据
-                self._data = np.ascontiguousarray(data)
-                self._play_sr = rate
-                self._pos = 0
-                self._stream = stream
                 stream.start()
-                try:
-                    lat = stream.latency
-                    self._latency = max(lat) if isinstance(lat, tuple) else float(lat)
-                except Exception:
-                    self._latency = 0.0
-                return
             except Exception as exc:  # 尝试下一个采样率
                 last_error = exc
+                # OutputStream 建好但 start 失败时，必须把它关掉，
+                # 否则它会继续占着设备，导致之后同一设备一直报 -9985「设备不可用」。
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
+                continue
+            # 先更新状态再让回调出声，避免回调读到旧的采样率/数据
+            self._data = np.ascontiguousarray(data)
+            self._play_sr = rate
+            # 保留打开前的位置（按新采样率换算），实现从当前位置继续播放
+            self._pos = min(int(round(resume_seconds * rate)), self._data.shape[0])
+            self._stream = stream
+            try:
+                lat = stream.latency
+                self._latency = max(lat) if isinstance(lat, tuple) else float(lat)
+            except Exception:
+                self._latency = 0.0
+            return
         raise RuntimeError(describe_audio_error(last_error))
 
     def close(self) -> None:
@@ -478,30 +493,42 @@ class LtcOutput:
                 rate_options.append(int(rate))
 
         last_error: Optional[Exception] = None
-        for channels in channel_options:
-            for rate in rate_options:
-                try:
-                    stream = sd.OutputStream(
-                        samplerate=rate,
-                        channels=channels,
-                        device=self._device,
-                        dtype="float32",
-                        blocksize=0,
-                        callback=self._callback,
-                    )
-                    stream.start()
-                except Exception as exc:
-                    last_error = exc
-                    continue
-                with self._lock:
-                    self._channels = channels
-                    if rate != self._sample_rate:
-                        # 采样率被降级后必须重建编码器，否则时间码速率错误
-                        self._sample_rate = rate
-                        self._encoder = LtcEncoder(self._fps, rate, self._amplitude)
-                    self._stream = stream
-                self.last_error = ""
-                return
+        # 虚拟声卡刚被上一条流释放时，端口可能瞬时不可用（-9985）。
+        # 这里整体重试几次，让这种「刚关又开」的瞬时占用自愈，而不是直接报打开失败。
+        for attempt in range(3):
+            for channels in channel_options:
+                for rate in rate_options:
+                    stream: Optional[sd.OutputStream] = None
+                    try:
+                        stream = sd.OutputStream(
+                            samplerate=rate,
+                            channels=channels,
+                            device=self._device,
+                            dtype="float32",
+                            blocksize=0,
+                            callback=self._callback,
+                        )
+                        stream.start()
+                    except Exception as exc:
+                        last_error = exc
+                        # 建好却没启动成功的流要主动关闭，否则会一直占住设备
+                        if stream is not None:
+                            try:
+                                stream.close()
+                            except Exception:
+                                pass
+                        continue
+                    with self._lock:
+                        self._channels = channels
+                        if rate != self._sample_rate:
+                            # 采样率被降级后必须重建编码器，否则时间码速率错误
+                            self._sample_rate = rate
+                            self._encoder = LtcEncoder(self._fps, rate, self._amplitude)
+                        self._stream = stream
+                    self.last_error = ""
+                    return
+            if attempt < 2:
+                time.sleep(0.08)
         self._stream = None
         self.last_error = describe_audio_error(last_error)
 

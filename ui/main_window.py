@@ -42,7 +42,7 @@ from core.link_sync import LinkSync
 from core.ltc import FRAME_RATES, LtcEncoder, normalize_frame_rate
 from core.osc_out import OscSender
 from core.osc_in import OscListener
-from core.project import Cue, Project, format_args
+from core.project import Cue, OscAction, Project, format_args
 from core.record import CueRecorder, classify, event_name
 from ui import theme
 from ui.cue_dialog import CueDialog
@@ -300,6 +300,15 @@ class MainWindow(QMainWindow):
         )
         self.record_btn.clicked.connect(self._toggle_recording)
         cue_head.addWidget(self.record_btn)
+        # 一键打点：把「歌曲当前时间 + Arena 当前选中 Clip」记成一个 Cue，紧挨录制按钮右侧
+        self.clip_cue_btn = QPushButton("＋ 记录当前 Clip")
+        self.clip_cue_btn.setObjectName("Primary")
+        self.clip_cue_btn.setToolTip(
+            "在歌曲当前播放位置创建一个 Cue，动作直接取自 Arena 当前选中的 Clip。\n"
+            "先在 Arena 里点选 Clip、并开启 OSC 监听，再点这里打点。"
+        )
+        self.clip_cue_btn.clicked.connect(self._add_current_clip_cue)
+        cue_head.addWidget(self.clip_cue_btn)
         self.cue_add_btn = QPushButton("＋ 当前时间添加")
         self.cue_add_btn.clicked.connect(lambda: self._add_cue_at(self.player.position))
         self.cue_edit_btn = QPushButton("编辑")
@@ -1288,6 +1297,31 @@ class MainWindow(QMainWindow):
             self.project.cues.append(cue)
             self._refresh_cue_table()
             self._log(f"新增 Cue {cue.name or cue.cue_id} @ {self._tc_encoder.format_timecode(cue.time)}")
+
+    def _add_current_clip_cue(self) -> None:
+        """一键在歌曲当前时间打点：直接取 Arena 当前选中的 Clip 生成 Cue，不弹对话框。"""
+        clip = self.listener.clip
+        if not clip:
+            QMessageBox.information(
+                self,
+                "记录当前 Clip",
+                "尚未收到 Arena 的选中 Clip 消息。\n"
+                "请先在 Arena 里点选一个 Clip，并确认已开启 OSC 监听，再点此按钮。",
+            )
+            return
+        layer, column = clip
+        address = f"/composition/layers/{layer}/clips/{column}/connect"
+        cue = Cue(
+            time=self.player.position,
+            name=event_name(address),
+            actions=[OscAction(address=address, args=[1])],
+        )
+        self.project.cues.append(cue)
+        self._refresh_cue_table()
+        self._select_cue_row(cue)
+        self._log(
+            f"记录当前 Clip：{cue.name} @ {self._tc_encoder.format_timecode(cue.time)}"
+        )
 
     def _edit_cue_by_id(self, cue_id: str) -> None:
         for cue in self.project.cues:

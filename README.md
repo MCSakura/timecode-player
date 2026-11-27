@@ -13,6 +13,7 @@
 - **歌曲播放**：加载音频文件作为演出背景音乐，时间码与歌曲进度绑定。
 - **Cue 录制**：监听 Arena 回推的 OSC，把你的操作（切列 / 切 Clip / 清层 / 全停 / 图层不透明度、BPM 等）按时间码录制成 Cue。
 - **Cue 回放**：按时间码逐条精确触发，透明度变化做平滑插值，回放时自动高亮当前触发的 Cue 行。
+- **一键记录当前 Clip**：在歌曲当前播放位置直接抓取 Arena 当前选中的 Clip 生成 Cue，无需打开编辑对话框（按钮位于「● 录制操作」右侧）。
 - **Ableton Link 同步**：接入 Link 网络，BPM 跟随并同步推给 Arena。
 - **触发校准**：可对每个 Cue 设置触发偏移（正=提前，负=滞后），补偿 Arena 响应与声卡延迟。
 - **开发者选项**：勾选后输出诊断 JSON（`opacity_diag.json` / `record_diag.json`）与 `crash.log`，用于排查问题；日常关闭不产生任何调试文件。
@@ -29,8 +30,8 @@
 ## 快速开始
 
 ### 方式一：直接运行打包好的 exe
-1. 下载单文件版 `LTCPlayer.exe`（约 56 MB，无需安装）。
-2. 双击运行。若被 Windows SmartScreen 拦截，点「仍要运行」。
+1. 下载单文件版 `LTCPlayer.exe`（约 59 MB，无需安装）。
+2. 双击运行。若被 Windows SmartScreen 拦截、提示「未知发布者」（自签名证书仅在本机受信任），点「仍要运行」。
 3. 首次运行会在系统中注册配置（端口、设备等）。
 
 ### 方式二：从源码运行
@@ -69,12 +70,15 @@ python -m venv .venv
 3. 操作会按当前时间码记录为 Cue，显示在 Cue 编排表里。
 4. 再次点击「录制」停止。工程会随歌曲保存。
 
+也可用「**＋ 记录当前 Clip**」快速打点：在歌曲当前播放位置，直接抓取 Arena 当前选中的 Clip 生成一条 Cue（需已开启 OSC 监听，并在 Arena 中点选过 Clip）。
+
 录制规则说明：
 - 图层不透明度的 0→1 渐变会被完整记录（起点 + 采样帧 + 终点），回放时平滑插值，不会从 0 直跳 1。
 - 普通操作（切列 / Clip / 清层 / 全停）相同地址+参数的重复回推会自动去重，避免回放连发。
 
 ### 4. 回放
 - 点击「播放」，歌曲与 LTC 同步前进，到达 Cue 时间码时自动触发。
+- **暂停后再点「播放」会从当前位置继续**；歌曲播放结束后再点「播放」则从头开始。
 - 回放中 Cue 表会自动高亮当前触发的那一行。
 - 选中某行 Cue 可在右侧编辑触发偏移（正=提前触发，负=滞后），用于精校准。
 
@@ -116,33 +120,45 @@ timecode-player/
 │   ├── theme.py            # 界面样式
 │   └── waveform.py         # 波形显示
 ├── tools/                  # 开发/诊断脚本（OSC 抓包、透明度往返测试等）
+│   ├── deploy.ps1          # 一键构建两个版本 + 部署到工作区外
+│   └── sign.ps1            # 自签名证书生成/导入 + 给 exe 签名
 └── generated-images/       # 图标源图
 ```
 
 ---
 
-## 打包
+## 打包与部署
 
-需要 Python 环境 + 已安装依赖，然后执行：
+推荐用一键脚本，它会构建两个版本、复制到工作区外并自动签名：
 
-**单文件（推荐分发，单个 exe）：**
-```bash
-.venv\Scripts\python -m PyInstaller LTCPlayer_onefile.spec --noconfirm --clean
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\deploy.ps1
 ```
-产物：`dist-onefile\LTCPlayer.exe`
 
-**文件夹模式（启动更快）：**
+脚本依次完成：
+
+1. 构建目录版 → 部署到 `%LOCALAPPDATA%\Programs\LTCPlayer\`；
+2. 构建单文件版 → 复制到 `%LOCALAPPDATA%\Programs\LTCPlayerOnefile\LTCPlayer.exe`；
+3. 调用 `tools\sign.ps1` 打自签名证书（首次自动生成并导入当前用户的受信任存储），消除 Windows「无法验证发布者」提示。
+
+手动打包：
+
 ```bash
-.venv\Scripts\python -m PyInstaller LTCPlayer.spec --noconfirm --clean
+.venv\Scripts\python -m PyInstaller LTCPlayer.spec --noconfirm          # → dist\LTCPlayer\LTCPlayer.exe（含 _internal）
+.venv\Scripts\python -m PyInstaller LTCPlayer_onefile.spec --noconfirm  # → dist\LTCPlayer.exe（单文件）
 ```
-产物：`dist\LTCPlayer\LTCPlayer.exe`（需连同 `_internal` 目录一起分发）
+
+> **重要**：exe 必须放在工作区（`E:\Traecode\...`）**之外**运行。放在工作区内启动后进程会被降为 Low 完整性，单文件版会因无法创建临时目录而启动失败（`could not create temporary directory`）。因此也不要直接双击 `dist\` 里的 exe。
 
 ---
 
 ## 常见问题
 
 **Q：虚拟声卡（CABLE）老是被占用？**
-A：本程序已改为「播放时才占用、停止后立即释放」。若仍被占用，通常是 Arena / OBS / 浏览器等其他软件持有该设备，关闭对应软件的音频输出即可。
+A：本程序已改为「播放时才占用、停止后立即释放」。若仍被占用，通常是 Arena / OBS / 浏览器 / MIXLINE 等其他软件持有该设备，关闭对应软件的音频输出即可。
+
+**Q：提示 `Error opening OutputStream: Device unavailable [PaErrorCode -9985]`？**
+A：该设备当前不可用：被其它程序独占、已断开或被禁用。关闭占用它的程序后重试；若刚插拔过设备，请在输出设备下拉里重新选一次（设备序号可能已变化）。程序在「系统默认输出」下会自动切换到其它可用设备，明确指定设备时则只使用你所选的那一台。
 
 **Q：回放时透明度没归 0 / 不流畅？**
 A：开启「开发者选项」复现一次，把生成的 `opacity_diag.json` 发来定位；旧工程可能存在重复 Cue，建议重新录制。

@@ -46,7 +46,8 @@ foreach ($store in @("Root", "TrustedPublisher")) {
 $targets = @(
     (Join-Path $root "dist\LTCPlayer.exe"),
     (Join-Path $root "dist\LTCPlayer\LTCPlayer.exe"),
-    "C:\Users\Administrator\AppData\Local\Programs\LTCPlayer\LTCPlayer.exe"
+    "C:\Users\Administrator\AppData\Local\Programs\LTCPlayer\LTCPlayer.exe",
+    "C:\Users\Administrator\AppData\Local\Programs\LTCPlayerOnefile\LTCPlayer.exe"
 )
 foreach ($t in $targets) {
     if (Test-Path $t) {

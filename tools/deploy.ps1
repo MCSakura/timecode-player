@@ -23,5 +23,15 @@ if ($running) {
     Write-Host "已部署到 $target"
 }
 
-# 部署完成后自动签名，消除 Windows「无法验证发布者」提示（证书不存在时会自动生成）
+# 单文件版：额外打包并复制到工作区外（放在 E:\Traecode 内的 exe 启动后会被降权，无法写临时目录）
+& $py -m PyInstaller --noconfirm (Join-Path $root "LTCPlayer_onefile.spec")
+$onefileDir = "C:\Users\Administrator\AppData\Local\Programs\LTCPlayerOnefile"
+if (-not (Test-Path $onefileDir)) { New-Item -ItemType Directory -Path $onefileDir | Out-Null }
+Copy-Item (Join-Path $root "dist\LTCPlayer.exe") (Join-Path $onefileDir "LTCPlayer.exe") -Force
+Write-Host "单文件版已部署到 $onefileDir"
+
+# 全部构建完成后统一签名，消除 Windows「无法验证发布者」提示（证书不存在时会自动生成）
 & (Join-Path $PSScriptRoot "sign.ps1")
+
+# robocopy 的成功返回码（1-7）会残留成脚本退出码，这里显式归零
+exit 0
