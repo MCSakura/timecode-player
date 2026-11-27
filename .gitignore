@@ -33,3 +33,6 @@ temp/
 
 # tools 下的本机探测输出（whoami /groups 等），不入库
 tools/il*.txt
+
+# 自签名证书导出目录（私钥不外传，公钥证书也不必入库）
+tools/signing/
