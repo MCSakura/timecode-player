@@ -22,3 +22,6 @@ if ($running) {
     Remove-Item (Join-Path $target "LTCPlayer_old.exe") -Force -ErrorAction SilentlyContinue
     Write-Host "已部署到 $target"
 }
+
+# 部署完成后自动签名，消除 Windows「无法验证发布者」提示（证书不存在时会自动生成）
+& (Join-Path $PSScriptRoot "sign.ps1")
